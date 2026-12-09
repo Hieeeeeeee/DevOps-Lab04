@@ -1,0 +1,47 @@
+---
+- name: Chuẩn bị công cụ giám sát và cấu hình trên ba node
+  hosts: production
+  gather_facts: false
+  vars:
+    app_dir: /opt/myapp
+    app_name: DevOpsLab4
+    app_environment: production
+    app_port: 8080
+    node_role: "{{ 'web' if 'webservers' in group_names else 'database' }}"
+  tasks:
+    - name: Cài gói giám sát
+      ansible.builtin.apt:
+        name: [sysstat, net-tools]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Cài công cụ bổ sung trên node web
+      ansible.builtin.apt:
+        name: [curl, git, htop, vim]
+        state: present
+      when: "'webservers' in group_names"
+
+    - name: Tạo thư mục /opt/myapp
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Triển khai cấu hình theo vai trò
+      ansible.builtin.template:
+        src: config.env.j2
+        dest: "{{ app_dir }}/config.env"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Cài script kiểm tra hệ thống
+      ansible.builtin.copy:
+        src: health-check.sh
+        dest: "{{ app_dir }}/health-check.sh"
+        owner: root
+        group: root
+        mode: "0755"

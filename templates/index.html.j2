@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DevOps Lab 04</title>
+</head>
+<body>
+  <h1>Máy chủ do Ansible quản lý</h1>
+  <p>Inventory: {{ inventory_hostname }}</p>
+  <p>Hostname: {{ ansible_facts.hostname }}</p>
+  <p>Hệ điều hành: {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}</p>
+</body>
+</html>

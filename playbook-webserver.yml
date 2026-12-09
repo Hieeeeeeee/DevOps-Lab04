@@ -1,0 +1,36 @@
+---
+- name: Cấu hình Apache trên nhóm web
+  hosts: webservers
+  gather_facts: true
+  vars:
+    web_package: apache2
+    web_root: /var/www/html
+  tasks:
+    - name: Cài Apache
+      ansible.builtin.apt:
+        name: "{{ web_package }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Cài trang chủ từ template
+      ansible.builtin.template:
+        src: index.html.j2
+        dest: "{{ web_root }}/index.html"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Bảo đảm dịch vụ Apache đang chạy
+      ansible.builtin.service:
+        name: "{{ web_package }}"
+        state: started
+        enabled: true
+
+    - name: Kiểm tra HTTP từ chính node web
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        status_code: 200
+        return_content: true
+      register: homepage
+      failed_when: homepage.status != 200 or inventory_hostname not in (homepage.content | default(''))
