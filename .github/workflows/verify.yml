@@ -1,0 +1,88 @@
+name: Lab 04 Ansible verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - compose.yml
+      - docker/**
+      - start-lab.sh
+      - ansible.cfg
+      - inventory.ini
+      - playbook-*.yml
+      - templates/**
+      - files/**
+      - .github/workflows/verify.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab04-ansible
+  cancel-in-progress: true
+
+jobs:
+  managed-nodes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      ANSIBLE_NOCOLOR: '1'
+      COMPOSE_PROJECT_NAME: devops-lab04-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Ansible and validate configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose version
+          python3 -m venv "$RUNNER_TEMP/lab04-ansible"
+          "$RUNNER_TEMP/lab04-ansible/bin/pip" install --no-cache-dir 'ansible>=9,<12'
+          echo "$RUNNER_TEMP/lab04-ansible/bin" >> "$GITHUB_PATH"
+          docker compose config --quiet
+          for script in start-lab.sh docker/entrypoint.sh files/health-check.sh; do bash -n "$script"; done
+      - name: Start three Linux nodes and verify ad-hoc access
+        shell: bash
+        run: |
+          set -euo pipefail
+          ansible --version
+          ansible-inventory --graph
+          bash start-lab.sh
+          docker compose ps
+          ansible all -m ping
+          ansible all -m command -a 'cat /etc/os-release'
+          ansible all -m command -a 'df -h /'
+          ansible all -m command -a 'free -m'
+          ansible webservers -m command -a hostname
+      - name: Apply playbooks and verify idempotence
+        shell: bash
+        run: |
+          set -euo pipefail
+          ansible-playbook --syntax-check playbook-webserver.yml
+          ansible-playbook --syntax-check playbook-full.yml
+          ansible-playbook playbook-webserver.yml
+          ansible-playbook playbook-full.yml
+          ansible webservers -m uri -a 'url=http://127.0.0.1/ status_code=200'
+          ansible all -m command -a '/opt/myapp/health-check.sh'
+          ansible all -m command -a 'cat /opt/myapp/config.env'
+          ansible-playbook playbook-webserver.yml | tee "$RUNNER_TEMP/lab04-web-repeat.log"
+          ansible-playbook playbook-full.yml | tee "$RUNNER_TEMP/lab04-full-repeat.log"
+          recap='^[[:alnum:]-]+[[:space:]]*:[[:space:]]+ok=[[:digit:]]+[[:space:]]+changed=0[[:space:]]+unreachable=0[[:space:]]+failed=0'
+          test "$(grep -cE "$recap" "$RUNNER_TEMP/lab04-web-repeat.log")" -eq 2
+          test "$(grep -cE "$recap" "$RUNNER_TEMP/lab04-full-repeat.log")" -eq 3
+          echo 'PASS web playbook idempotence on 2 nodes and full playbook on 3 nodes'
+      - name: Diagnose project
+        if: failure()
+        shell: bash
+        run: |
+          docker compose ps --all
+          docker compose logs --tail 40
+      - name: Remove the three managed nodes
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose down
+          test -z "$(docker compose ps --all --quiet)"
